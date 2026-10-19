@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 
 from carebt.actionNode import ActionNode
 from carebt.nodeStatus import NodeStatus
-from rclpy.service import Service
 
 
 if TYPE_CHECKING:
@@ -30,16 +29,19 @@ class RosServiceServerActionNode(ActionNode):
                  service_name: str,
                  params: str = None):
         super().__init__(bt_runner, params)
-        self.service: Service = bt_runner.node.create_service(
+        # use RosClientManager to avoid InvalidHandle when node is cleared
+        # while callback is still running
+        self.__client_manager = bt_runner.node.client_manager
+        self.__service_token = self.__client_manager.register_service_server(
             service_type, service_name, self.service_callback
         )
 
     def on_tick(self) -> None:
         self.set_status(NodeStatus.SUSPENDED)
 
-    def on_delete(self) -> None:
-        self.service.callback = None
-        self.service.destroy()
+    def _internal_on_delete(self) -> None:
+        self.__client_manager.unregister_service_server(self.__service_token)
+        super()._internal_on_delete()
 
     def service_callback(self, request, response):
         pass

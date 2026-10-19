@@ -24,6 +24,7 @@ from rclpy.client import Client
 from rclpy.node import Node
 from rclpy.publisher import Publisher
 from rclpy.qos import QoSProfile
+from rclpy.service import Service
 from rclpy.subscription import Subscription
 from rclpy._rclpy_pybind11 import InvalidHandle, RCLError
 
@@ -101,6 +102,7 @@ class RosClientManager:
 
     Subscriptions are multiplexed: one underlying rclpy subscription per
     ``(msg_type, topic_name, qos)`` fans out to all registered callbacks.
+    Service servers remain cached while their single active handler changes.
     """
 
     def __init__(self, node: Node):
@@ -108,6 +110,7 @@ class RosClientManager:
         self._lock = threading.Lock()
         self._action_clients: dict[tuple, ActionClient] = {}
         self._service_clients: dict[tuple, Client] = {}
+        self._service_servers: dict[tuple, tuple[Service, str | None, Callable | None]] = {}
         self._publishers: dict[tuple, Publisher] = {}
         self._subscriptions: dict[tuple, _TopicFanOut] = {}
 
@@ -155,6 +158,48 @@ class RosClientManager:
             else:
                 self._node.get_logger().debug(f"client already exists: {key}")
         return client
+
+    # ------------------------------------------------------------------
+    # Service servers
+    # ------------------------------------------------------------------
+    def register_service_server(
+        self, srv_type, service_name: str, callback: Callable
+    ) -> tuple:
+        """Register one handler, retaining the server until manager shutdown."""
+        key = (srv_type, service_name)
+        callback_id = uuid4().hex
+        # reject competing owners before changing the cached endpoint
+        with self._lock:
+            entry = self._service_servers.get(key)
+            if entry is not None and entry[1] is not None:
+                raise RuntimeError(f'Service server already registered: {service_name!r}')
+            if entry is None:
+                service = self._node.create_service(
+                    srv_type, service_name,
+                    lambda request, response, k=key: self._dispatch_service(k, request, response),
+                    callback_group=MutuallyExclusiveCallbackGroup())
+            else:
+                service = entry[0]
+            self._service_servers[key] = (service, callback_id, callback)
+        return (key, callback_id)
+
+    def unregister_service_server(self, token: tuple) -> None:
+        """Detach only the token's handler without invalidating pending responses."""
+        key, callback_id = token
+        # stale cleanup must not remove a replacement handler
+        with self._lock:
+            entry = self._service_servers.get(key)
+            if entry is not None and entry[1] == callback_id:
+                self._service_servers[key] = (entry[0], None, None)
+
+    def _dispatch_service(self, key: tuple, request, response):
+        # callbacks may unregister themselves, so invoke outside the registry lock
+        with self._lock:
+            entry = self._service_servers.get(key)
+            callback = entry[2] if entry is not None else None
+        if callback is None:
+            return response
+        return callback(request, response)
 
     # ------------------------------------------------------------------
     # Publishers
@@ -228,6 +273,8 @@ class RosClientManager:
         with self._lock:
             action_clients = list(self._action_clients.values())
             service_clients = list(self._service_clients.values())
+            service_servers = [entry[0] for entry in self._service_servers.values()]
+            self._service_servers.clear()
             publishers = list(self._publishers.values())
             fanouts = list(self._subscriptions.values())
             self._action_clients.clear()
@@ -245,6 +292,11 @@ class RosClientManager:
                 self._node.destroy_client(client)
             except (InvalidHandle, RCLError) as e:
                 _logger.debug('destroy_client skipped: %s', e)
+        for service in service_servers:
+            try:
+                self._node.destroy_service(service)
+            except (InvalidHandle, RCLError) as e:
+                _logger.debug('destroy_service skipped: %s', e)
         for pub in publishers:
             try:
                 self._node.destroy_publisher(pub)
