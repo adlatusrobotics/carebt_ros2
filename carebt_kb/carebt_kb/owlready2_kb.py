@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import json
+import os
 
 from owlready2 import *
 from typing import List, Dict, Any
@@ -40,6 +41,9 @@ class OwlReady2Kb():
 
         # load ontology from file
         onto = self.world.get_ontology(filename).load()
+        # an empty file loads silently as an empty ontology, which would be saved back
+        if not list(onto.classes()):
+            raise RuntimeError(f'ontology file {filename} contains no classes, it is empty or corrupt')
         setattr(self, self.__onto, onto)
 
         # create ontology for inferrences (by reasoner pellet)
@@ -287,9 +291,12 @@ class OwlReady2Kb():
                 print(f'To create a new item is_a is required.')
                 return None
             else:
-                onto_str = f'self.{frame["is_a"]}()'
                 # create item
-                item = eval(onto_str)
+                try:
+                    item = eval(f'self.{frame["is_a"]}()')
+                except (AttributeError, TypeError):
+                    print(f'create - unknown class {frame["is_a"]}')
+                    return None
                 # update item
                 self.__update(item, frame)
                 self.__sync_to_file()
@@ -452,4 +459,12 @@ class OwlReady2Kb():
 
     def save(self):
         with self.__lock:
-            eval(f'self.{self.__onto}.save("{self.__filename}", format = "rdfxml")')
+            # write to a temp file and rename it, so a power loss cannot leave a partial file
+            tmp_file = f'{self.__filename}.tmp'
+            eval(f'self.{self.__onto}.save("{tmp_file}", format = "rdfxml")')
+            fd = os.open(tmp_file, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp_file, self.__filename)

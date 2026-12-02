@@ -175,49 +175,55 @@ class KbServer(Node):
             self.get_logger().info(
                 f'Incoming request: {request.operation}, filter: {request.filter}')
 
-        # create
-        if(request.operation.upper() == 'CREATE'):
-            frame = json.loads(request.data)
-            result = []
-            result.append(self.create(frame))
-            response.response = json.dumps(result)
-        # read
-        elif(request.operation.upper() == 'READ'):
-            filter = json.loads(request.filter)
-            result = self.read(filter)
-            response.response = json.dumps(result)
-        # read_items
-        elif(request.operation.upper() == 'READ_ITEMS'):
-            items = json.loads(request.filter)['items']
-            result = self.read_items(items)
-            response.response = json.dumps(result)
-        # update
-        elif(request.operation.upper() == 'UPDATE'):
-            filter = json.loads(request.filter)
-            update = json.loads(request.data)
-            result = self.update(filter, update)
-            response.response = json.dumps(result)
-        # update_items
-        elif(request.operation.upper() == 'UPDATE_ITEMS'):
-            items = json.loads(request.filter)['items']
-            update = json.loads(request.data)
-            result = self.update_items(items, update)
-            response.response = json.dumps(result)
-        # delete
-        elif(request.operation.upper() == 'DELETE'):
-            filter = json.loads(request.filter)
-            self.delete(filter)
-            result = []
-            response.response = json.dumps(result)
-        # delete_items
-        elif(request.operation.upper() == 'DELETE_ITEMS'):
-            items = json.loads(request.filter)['items']
-            result = self.delete_items(items)
-            result = []
-            response.response = json.dumps(result)
-        else:
-            print(f'unsupported operation ({request.operation}), '
-                  + 'use: CREATE/READ/READ_ITEMS/UPDATE/UPDATE_ITEMS/DELETE/DELETE_ITEMS')
+        try:
+            # create
+            if(request.operation.upper() == 'CREATE'):
+                frame = json.loads(request.data)
+                result = []
+                result.append(self.create(frame))
+                response.response = json.dumps(result)
+            # read
+            elif(request.operation.upper() == 'READ'):
+                filter = json.loads(request.filter)
+                result = self.read(filter)
+                response.response = json.dumps(result)
+            # read_items
+            elif(request.operation.upper() == 'READ_ITEMS'):
+                items = json.loads(request.filter)['items']
+                result = self.read_items(items)
+                response.response = json.dumps(result)
+            # update
+            elif(request.operation.upper() == 'UPDATE'):
+                filter = json.loads(request.filter)
+                update = json.loads(request.data)
+                result = self.update(filter, update)
+                response.response = json.dumps(result)
+            # update_items
+            elif(request.operation.upper() == 'UPDATE_ITEMS'):
+                items = json.loads(request.filter)['items']
+                update = json.loads(request.data)
+                result = self.update_items(items, update)
+                response.response = json.dumps(result)
+            # delete
+            elif(request.operation.upper() == 'DELETE'):
+                filter = json.loads(request.filter)
+                self.delete(filter)
+                result = []
+                response.response = json.dumps(result)
+            # delete_items
+            elif(request.operation.upper() == 'DELETE_ITEMS'):
+                items = json.loads(request.filter)['items']
+                result = self.delete_items(items)
+                result = []
+                response.response = json.dumps(result)
+            else:
+                print(f'unsupported operation ({request.operation}), '
+                      + 'use: CREATE/READ/READ_ITEMS/UPDATE/UPDATE_ITEMS/DELETE/DELETE_ITEMS')
+        except Exception as ex:
+            self.get_logger().error(
+                f'KB request failed: {request.operation}, filter: {request.filter}, '
+                f'data: {request.data}: {type(ex).__name__}: {ex}')
+            response.response = '[]'
 
         return response
 
@@ -225,6 +231,9 @@ class KbServer(Node):
 
     def create(self, frame) -> str:
         item = self.__kb.create(frame)
+        if item is None:
+            self.get_logger().error(f'create failed for frame: {frame}')
+            return None
         self.__kb_updated()
         return item
 
