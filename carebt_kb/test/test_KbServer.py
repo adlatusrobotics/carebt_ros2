@@ -215,3 +215,19 @@ class TestKbServer():
         res = kbserver._KbServer__crud_query_callback(req, KbQuery.Response())
         result = dict_from_kb_response(res)
         assert len(result) == 0
+
+    def test_create_unknown_class(self, execute_before_any_test):
+        kbserver = KbServer('carebt_kb')
+
+        req = create_create_request({'is_a': 'demo1.DoesNotExist'})
+        res = kbserver._KbServer__crud_query_callback(req, KbQuery.Response())
+        assert dict_from_kb_response(res) == [None]
+
+    def test_malformed_request_keeps_service_alive(self, execute_before_any_test):
+        kbserver = KbServer('carebt_kb')
+
+        req = KbQuery.Request()
+        req.operation = 'READ'
+        req.filter = 'not json'
+        res = kbserver._KbServer__crud_query_callback(req, KbQuery.Response())
+        assert dict_from_kb_response(res) == []

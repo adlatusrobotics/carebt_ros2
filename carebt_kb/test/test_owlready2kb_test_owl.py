@@ -14,10 +14,27 @@
 
 import datetime
 import math
+import os
+import shutil
+import pytest
 from carebt_kb.owlready2_kb import OwlReady2Kb
 from owlready2 import locstr
 
 class TestOwlReady2Kb_TestOwl():
+
+    def test_empty_file_is_rejected(self, tmp_path):
+        kb_file = tmp_path / 'test.owl'
+        kb_file.write_text('')
+        with pytest.raises(RuntimeError):
+            OwlReady2Kb(str(kb_file))
+
+    def test_save_is_atomic_and_reloadable(self, tmp_path):
+        kb_file = str(tmp_path / 'test.owl')
+        shutil.copy('src/carebt_ros2/carebt_kb/test/data/test.owl', kb_file)
+        kb = OwlReady2Kb(kb_file, True)
+        kb.save()
+        assert os.listdir(tmp_path) == ['test.owl']
+        assert len(list(OwlReady2Kb(kb_file).test.classes())) == len(list(kb.test.classes()))
 
     def test_initialize(self):
         # setup
